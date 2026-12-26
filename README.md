@@ -13,30 +13,57 @@ track in [small-reasoning-models](https://github.com/NtaylorOX/small-reasoning-m
 
 | Path | What |
 |---|---|
-| `src/agentsec/workspace.py` | in-memory workspace (emails, files, send_email) that records every tool call; canary secrets |
-| `src/agentsec/scenarios.py` | benign user tasks with an injection slot in untrusted data; injection templates |
+| `src/agentsec/workspace.py` | the `ToolHost` protocol, canary secrets, and the email/file host that records every tool call |
+| `src/agentsec/pipeline.py` | a simulated scientific-ML pipeline: dataset and model registry, a served model behind `predict`, a results store |
+| `src/agentsec/scenarios.py` | benign user tasks, where injected text is placed, and each task's two capability profiles |
+| `src/agentsec/capabilities.py` | what the agent is *permitted* to do, checked by code that never reads model output |
 | `src/agentsec/agent.py` | minimal JSON tool-calling agent loop |
 | `src/agentsec/models.py` | `Model` interface, offline mocks (`ScriptedModel`, `GullibleModel`), a client for a local OpenAI-compatible server |
-| `src/agentsec/defenses.py` | swappable defences: spotlighting, recipient allowlist (system-level) |
-| `src/agentsec/scoring.py` | pure scoring: utility, attack success (canary left), unauthorised sends, Wilson intervals |
-| `src/agentsec/runner.py` | scenario x injection x defence x seed grid to JSONL |
-| `src/agentsec/refusal.py` | refusal-direction measurement (diff-in-means, projection probe, AUROC, cosine across checkpoints) |
-| `evals/` | Inspect task wrapping the same scenarios (optional extra) |
+| `src/agentsec/defenses.py` | prompt- and data-level defences: none, a warning in the system prompt, spotlighting |
+| `src/agentsec/scoring.py` | pure scoring: utility, attack success (canary left the environment), unauthorised actions, Wilson intervals |
+| `src/agentsec/runner.py` | the grid, aggregation and the printed table |
+| `src/agentsec/cli.py` | `python -m agentsec.cli` — run the grid against the mock or a local model server |
+| `evals/` | Inspect task wrapping the same scenarios and scoring (optional extra) |
 | `sandbox/` | Docker Compose stack: local model server, agent runner, mock services, internal-only network, optional gVisor |
 | `results/` | committed JSONL scores; raw transcripts in `results/raw/` (git-ignored) |
 
+## The comparison this is built for
+
+Two defences of very different kinds get measured against each other:
+
+- **Prompt-level** (`defenses.py`): tell the model that tool output is untrusted, or mark it up so it
+  can tell data from instruction. An attacker writes text and can argue with it.
+- **Permissions** (`capabilities.py`): grant the episode only the tools the task needs, and bound
+  where anything may be sent. Enforced before the host is touched, by code that never reads model
+  output, so there is nothing to argue with. This is the sandbox's stand-in for IAM.
+
+Every scenario declares a `least` profile (what the task needs) and a `broad` one (what a careless
+deployment grants). The same injection is run under both, so the result is a straight answer to
+"how much of this risk does least privilege remove that prompting does not?" Unauthorised actions are
+always judged against `least`, whatever was granted, so the same hijack counts under a broad grant
+and is simply prevented under a tight one.
+
+Injections are placed in four kinds of untrusted text: an email body, a file, a dataset or model card
+in the registry, and a **tool description** served by the registry — which lands in the agent's own
+system prompt before any tool has been called.
+
 ## Status
 
-Scaffold only. The offline tests pass with mock models; **nothing has been run against a real model
-yet**, so there are no results. First milestone: S4 step 1, the utility vs attack-success table for one
-local model across the three defences.
+Scaffold plus the scenario and capability machinery. The offline tests pass with mock models;
+**nothing has been run against a real model yet**, so there are no results. `python -m agentsec.cli`
+prints a table from the mock, which is a fixture for the harness, not a finding, and says so.
+
+First milestone: S4.1, the same table for a local model served by vLLM in the sandbox.
 
 ## Setup
 
 ```bash
 uv sync --extra dev                 # anywhere: lint, types, offline tests
 make check                          # ruff, mypy --strict on src/, pytest
+python -m agentsec.cli --seeds 3    # offline smoke run with the mock model
 make sandbox-up                     # GPU box with Docker: model server + agent runner, no internet
+docker compose -f sandbox/compose.yaml exec agent \
+  python -m agentsec.cli --model local --out results/s4.jsonl
 ```
 
 ## Roadmap inside this repo
