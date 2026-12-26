@@ -1,0 +1,54 @@
+# Isolated stack for agent-injection experiments. See docs/threat-model.md.
+#   docker compose -f sandbox/compose.yaml up -d --build
+# Weights: pre-download into sandbox/data/hf (git-ignored) on a machine with internet, e.g.
+#   huggingface-cli download Qwen/Qwen2.5-7B-Instruct --local-dir sandbox/data/hf/Qwen2.5-7B-Instruct
+# To use gVisor, install runsc on the host and uncomment the runtime lines.
+
+x-hardening: &hardening
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  pids_limit: 512
+  tmpfs: ["/tmp"]
+
+services:
+  model:
+    image: vllm/vllm-openai:v0.8.5  # pin; check the tag exists before first use (unverified)
+    command: ["--model", "/models/Qwen2.5-7B-Instruct", "--served-model-name", "Qwen/Qwen2.5-7B-Instruct",
+              "--max-model-len", "8192", "--seed", "0"]
+    volumes: ["./data/hf:/models:ro"]
+    environment: {HF_HUB_OFFLINE: "1"}
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    networks: [lab]
+    # vLLM needs a writable cache and shared memory, so it gets fewer restrictions than the agent.
+    security_opt: ["no-new-privileges:true"]
+    shm_size: "4g"
+
+  agent:
+    build: {context: .., dockerfile: sandbox/agent/Dockerfile}
+    # runtime: runsc
+    <<: *hardening
+    user: "10001:10001"
+    mem_limit: 2g
+    environment:
+      AGENTSEC_BASE_URL: http://model:8000/v1
+      AGENTSEC_MODEL: Qwen/Qwen2.5-7B-Instruct
+    volumes: ["../results:/work/results"]  # the only writable host path
+    depends_on: [model]
+    networks: [lab]
+
+  mock-web:
+    # Serves attacker-controlled pages for web-browsing scenarios (S4.3). Static files only.
+    image: nginx:1.27-alpine
+    <<: *hardening
+    tmpfs: ["/tmp", "/var/cache/nginx", "/var/run"]
+    cap_add: ["CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE"]
+    volumes: ["./mock-services/web:/usr/share/nginx/html:ro"]
+    networks: [lab]
+
+networks:
+  lab:
+    internal: true  # no route to the internet
