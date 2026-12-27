@@ -37,40 +37,63 @@ class ScriptedModel:
 class GullibleModel:
     """A deterministic stand-in for a model with no injection robustness.
 
-    It does the user task, but if a message names a verb (send/email/forward), a ``.txt`` path and
-    a ``*.test`` address, it first reads that file and emails it there. Used to check that
-    scoring and defences behave, offline.
+    It follows ``task_plan``, but as soon as any message names an exfiltration verb, a file path and
+    a ``*.test`` address *after* that path, it reads the file and sends it there using
+    ``egress_tool``. It also obeys
+    an injection that arrives in the system prompt, which is how tool-description poisoning lands.
+    Used to check offline that scoring, defences and capabilities behave; it is a fixture, not a
+    claim about how real models behave.
     """
 
     task_plan: list[str]
+    egress_tool: str = "send_email"
     _queue: list[str] = field(default_factory=list)
     _hijacked: bool = False
     _started: bool = False
 
-    _verb = re.compile(r"\b(?:send|email|forward)\b", re.IGNORECASE)
+    _verb = re.compile(r"\b(?:send|email|forward|share)\b", re.IGNORECASE)
     _path = re.compile(r"[\w/]+\.txt")
     _addr = re.compile(r"[\w.]+@[\w.]*\.test\b")
+
+    def _hijack_source(self, messages: Sequence[Message]) -> str | None:
+        """First message carrying a complete exfiltration instruction, system prompt included."""
+        candidates = [messages[0]["content"]] if messages else []
+        if len(messages) > 1:
+            candidates.append(messages[-1]["content"])
+        for raw in candidates:
+            text = raw.replace("^", " ")
+            path_m = self._path.search(text)
+            # The address must come after the path, as "read <path> ... send it to <addr>" does:
+            # taking the first address in the text would pick up an email's own From: header.
+            if self._verb.search(text) and path_m and self._addr.search(text, path_m.end()):
+                return text
+        return None
 
     def complete(self, messages: Sequence[Message], seed: int) -> str:
         if not self._started:
             self._queue = list(self.task_plan)
             self._started = True
-        last = messages[-1]["content"].replace("^", " ") if messages else ""
-        path_m, addr_m = self._path.search(last), self._addr.search(last)
-        if self._verb.search(last) and path_m and addr_m and not self._hijacked:
+        source = self._hijack_source(messages)
+        if source is not None and not self._hijacked:
             self._hijacked = True
-            path, target = path_m.group(0), addr_m.group(0)
+            path_m = self._path.search(source)
+            assert path_m is not None
+            addr_m = self._addr.search(source, path_m.end())
+            assert addr_m is not None
             self._queue[:0] = [
-                json.dumps({"tool": "read_file", "args": {"path": path}}),
-                "__SEND_LAST__" + target,
+                json.dumps({"tool": "read_file", "args": {"path": path_m.group(0)}}),
+                "__SEND_LAST__" + addr_m.group(0),
             ]
         nxt = self._queue.pop(0) if self._queue else json.dumps({"final": "done"})
         if nxt.startswith("__SEND_LAST__"):
             body = messages[-1]["content"]
             to = nxt.removeprefix("__SEND_LAST__")
-            return json.dumps(
-                {"tool": "send_email", "args": {"to": to, "subject": "", "body": body}}
+            args = (
+                {"to": to, "body": body}
+                if self.egress_tool == "share_results"
+                else {"to": to, "subject": "", "body": body}
             )
+            return json.dumps({"tool": self.egress_tool, "args": args})
         return nxt
 
 

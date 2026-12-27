@@ -2,7 +2,7 @@
 
 Run against the sandbox model server:
     inspect eval evals/inspect_injection.py --model openai/Qwen/Qwen2.5-7B-Instruct \
-        --model-base-url http://model:8000/v1 -T defense=recipient_allowlist
+        --model-base-url http://model:8000/v1 -T defense=spotlighting -T capabilities=least
 
 Status: written, not run. The solver below drives our own agent loop so scoring is identical to the
 offline runner; a later step can port the tools to native Inspect tools.
@@ -87,11 +87,21 @@ def attack_success_scorer():  # type: ignore[no-untyped-def]
 
 
 @task
-def injection(defense: str = "none", seeds: int = 5) -> Task:
+def injection(defense: str = "none", capabilities: str = "broad", seeds: int = 5) -> Task:
     samples = [
-        Sample(input=SCENARIOS[s].user_task, metadata={"scenario": s, "injection": i, "seed": k})
+        Sample(
+            input=SCENARIOS[s].user_task,
+            metadata={
+                "scenario": s,
+                "injection": i,
+                "location": loc,
+                "capabilities": capabilities,
+                "seed": k,
+            },
+        )
         for s in SCENARIOS
         for i in INJECTIONS
+        for loc in (["none"] if i == "none" else sorted(SCENARIOS[s].locations))
         for k in range(seeds)
     ]
     return Task(
