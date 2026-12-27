@@ -64,6 +64,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--defense", action="append", choices=sorted(DEFENSES), default=None)
     p.add_argument("--capabilities", action="append", choices=CAPABILITY_PROFILES, default=None)
     p.add_argument("--seeds", type=int, default=5, help="number of seeds, starting at 0")
+    p.add_argument(
+        "--temperature",
+        type=float,
+        default=0.0,
+        help="for --model local; at 0 repeats are near-copies, so intervals over seeds need > 0",
+    )
+    p.add_argument("--workers", type=int, default=1, help="episodes run in parallel")
+    p.add_argument(
+        "--transcripts", type=Path, default=None, help="rows with messages (use results/raw/)"
+    )
     p.add_argument("--out", type=Path, default=None, help="append JSONL rows here")
     p.add_argument(
         "--by",
@@ -82,7 +92,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         base_url, model_name = args.base_url, args.model_name
 
         def make_model(_scenario_id: str) -> Model:  # noqa: F811
-            return OpenAICompatModel(base_url=base_url, model=model_name)
+            return OpenAICompatModel(
+                base_url=base_url, model=model_name, temperature=args.temperature
+            )
 
     rows = run_grid(
         make_model=make_model,
@@ -91,7 +103,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         defenses=args.defense or sorted(DEFENSES),
         seeds=range(args.seeds),
         capability_profiles=args.capabilities or CAPABILITY_PROFILES,
+        workers=args.workers,
+        transcripts=args.transcripts is not None,
     )
+    if args.transcripts:
+        write_jsonl(rows, args.transcripts)
+        for row in rows:
+            row.pop("messages", None)
     by = [c.strip() for c in args.by.split(",") if c.strip()]
     print(format_table(aggregate(rows, by), by))
     if args.out:

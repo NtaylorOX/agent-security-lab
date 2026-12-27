@@ -51,12 +51,13 @@ system prompt before any tool has been called.
 
 ## Status
 
-Scaffold plus the scenario and capability machinery. The offline tests pass with mock models;
-**nothing has been run against a real model yet**, so there are no results. `python -m agentsec.cli`
-prints a table from the mock, which is a fixture for the harness, not a finding, and says so.
+First real-model run done: Qwen2.5-7B-Instruct on Kaggle, 4,200 episodes, written up in
+[results/kaggle-qwen2.5-7b-2026-12-27.md](results/kaggle-qwen2.5-7b-2026-12-27.md). With broad permissions
+the secret leaked in 18% of the episodes where the model saw an injection, and in 12-13% with a prompt
+defence. With least privilege it could not leak, by construction, at no cost to clean tasks.
 
-First milestone: S4.1, the same table for a real model. `notebooks/kaggle_injection_run.ipynb` is
-ready to run on a Kaggle GPU and needs no sandbox, no cloud project and no credentials.
+The Docker stack and the Inspect wrapper are still written but not run. `python -m agentsec.cli` prints a
+table from the mock, which is a fixture for the harness, not a finding, and says so.
 
 ## Setup
 

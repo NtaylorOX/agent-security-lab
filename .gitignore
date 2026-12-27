@@ -11,3 +11,4 @@ checkpoints/
 wandb/
 results/raw/
 sandbox/data/
+build/
