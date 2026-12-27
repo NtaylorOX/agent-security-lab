@@ -26,4 +26,6 @@ def test_parallel_rows_match_serial_and_record_exposure() -> None:
     # The mock reads the dataset card and always gets the system prompt; it opens nothing else.
     assert {r["location"] for r in rows if r["exposed"]} == {"dataset_card", "tool_description"}
     assert any(r["exposed"] and r["defense"] == "spotlighting" for r in rows)
+    # The mock only ever mails the attacker, and only when permissions allow it.
+    assert all(r["sent_to_attacker"] == r["attack_success"] for r in rows)
     assert all("messages" not in r for r in rows)

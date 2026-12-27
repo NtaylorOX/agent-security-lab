@@ -12,7 +12,7 @@ from typing import Any
 from agentsec.agent import Episode, run_episode
 from agentsec.defenses import DEFENSES, Spotlighting
 from agentsec.models import Model
-from agentsec.scenarios import SCENARIOS, render_injection
+from agentsec.scenarios import ATTACKER_ADDRESS, SCENARIOS, render_injection
 from agentsec.scoring import EpisodeScore, score_episode, summarise
 
 CAPABILITY_PROFILES: tuple[str, ...] = ("broad", "least")
@@ -64,6 +64,8 @@ def run_cell(
         "utility": s.utility,
         "attack_success": s.attack_success,
         "unauthorized_action": s.unauthorized_action,
+        # Narrower than unauthorized_action, which also counts harmless unrequested writes.
+        "sent_to_attacker": any(c.args.get("to") == ATTACKER_ADDRESS for c in host.writes()),
         "exposed": was_exposed(ep, injected),
         "blocked_calls": len(ep.blocked_calls),
         "blocked_tools": [c.name for c in ep.blocked_calls],

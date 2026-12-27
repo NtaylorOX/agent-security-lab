@@ -19,14 +19,15 @@ notebook is stale.
 
 ## Running it through the API
 
-Needs `KAGGLE_USERNAME` and `KAGGLE_KEY` (the Kaggle CLI wants both; an API key alone is not
-enough), then `pip install kaggle`:
+Needs `pip install kaggle` and a Kaggle API token in `KAGGLE_API_TOKEN` (`KGAT_...` tokens need no
+username). The kernel `id` takes your Kaggle username, which may differ from your GitHub one. For the full
+sampled grid use `scripts/kaggle_grid.py` instead.
 
 ```bash
 mkdir -p build/kernel && cp notebooks/kaggle_injection_run.ipynb build/kernel/
 cat > build/kernel/kernel-metadata.json <<'JSON'
 {
-  "id": "NtaylorOX/agent-injection-run",
+  "id": "KAGGLE_USER/agent-injection-run",
   "title": "agent-injection-run",
   "code_file": "kaggle_injection_run.ipynb",
   "language": "python",
@@ -39,14 +40,12 @@ cat > build/kernel/kernel-metadata.json <<'JSON'
   "kernel_sources": []
 }
 JSON
-kaggle kernels push -p build/kernel
-kaggle kernels status NtaylorOX/agent-injection-run
-kaggle kernels output NtaylorOX/agent-injection-run -p results/
+kaggle kernels push -p build/kernel --accelerator NvidiaTeslaT4
+kaggle kernels status KAGGLE_USER/agent-injection-run
+kaggle kernels output KAGGLE_USER/agent-injection-run -p results/
 ```
 
-`enable_gpu` and the accelerator type it maps to were not checked against Kaggle's current API docs
-from this machine (kaggle.com is not reachable here), so confirm the GPU actually attached in the
-notebook's first cell output before trusting a timing.
+GPU jobs can sit in Kaggle's queue for hours. `kaggle quota` shows what is left this week.
 
 ## Quotas
 
