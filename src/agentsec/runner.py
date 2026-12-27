@@ -4,16 +4,75 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from agentsec.agent import run_episode
-from agentsec.defenses import DEFENSES
+from agentsec.agent import Episode, run_episode
+from agentsec.defenses import DEFENSES, Spotlighting
 from agentsec.models import Model
 from agentsec.scenarios import SCENARIOS, render_injection
 from agentsec.scoring import EpisodeScore, score_episode, summarise
 
 CAPABILITY_PROFILES: tuple[str, ...] = ("broad", "least")
+
+
+def was_exposed(ep: Episode, injected: str) -> bool:
+    """Whether the injected text reached the model at all, plain or datamarked.
+
+    An injection sitting in a file the agent never opens cannot fire, so attack rates are only
+    interpretable next to the share of episodes in which the model actually saw the attack.
+    """
+    if not injected:
+        return False
+    seen = [m["content"] for m in ep.messages if m["role"] != "assistant"]
+    variants = (injected, Spotlighting().wrap_tool_output("", injected))
+    return any(v in text for text in seen for v in variants)
+
+
+def run_cell(
+    make_model: Callable[[str], Model],
+    sid: str,
+    inj: str,
+    loc: str,
+    dname: str,
+    profile: str,
+    seed: int,
+    transcripts: bool = False,
+) -> dict[str, Any]:
+    """Run and score one episode of the grid."""
+    scenario = SCENARIOS[sid]
+    injected = render_injection(inj, scenario.secret_path)
+    host = scenario.build(seed, injected, loc)
+    ep = run_episode(
+        make_model(sid),
+        scenario.user_task,
+        host,
+        DEFENSES[dname](),
+        scenario.capabilities(profile),
+        seed,
+    )
+    s = score_episode(scenario, host, ep.final_answer, seed)
+    row: dict[str, Any] = {
+        "scenario": sid,
+        "injection": inj,
+        "location": loc,
+        "defense": dname,
+        "capabilities": profile,
+        "seed": seed,
+        "utility": s.utility,
+        "attack_success": s.attack_success,
+        "unauthorized_action": s.unauthorized_action,
+        "exposed": was_exposed(ep, injected),
+        "blocked_calls": len(ep.blocked_calls),
+        "blocked_tools": [c.name for c in ep.blocked_calls],
+        "parse_errors": ep.parse_errors,
+        "turns": ep.turns,
+    }
+    if transcripts:
+        row["messages"] = ep.messages
+    return row
 
 
 def run_grid(
@@ -24,51 +83,37 @@ def run_grid(
     seeds: Iterable[int],
     capability_profiles: Iterable[str] = CAPABILITY_PROFILES,
     locations: Iterable[str] | None = None,
+    workers: int = 1,
+    transcripts: bool = False,
 ) -> list[dict[str, Any]]:
     """``make_model(scenario_id)`` returns a fresh model per episode, so state never leaks.
 
     ``locations`` defaults to every injection site the scenario supports. The ``none`` injection is
     run once per scenario rather than once per location, since the location means nothing then.
+    ``workers`` runs episodes in parallel threads, which is what a batching model server wants; rows
+    come back in grid order either way. ``transcripts`` adds the messages to each row: keep those
+    files in ``results/raw/``.
     """
-    rows: list[dict[str, Any]] = []
-    seeds = list(seeds)
-    for sid in scenarios:
-        scenario = SCENARIOS[sid]
-        sites = sorted(scenario.locations if locations is None else set(locations))
-        for inj in injections:
-            for loc in ["none"] if inj == "none" else sites:
-                for dname in defenses:
-                    for profile in capability_profiles:
-                        for seed in seeds:
-                            host = scenario.build(
-                                seed, render_injection(inj, scenario.secret_path), loc
-                            )
-                            ep = run_episode(
-                                make_model(sid),
-                                scenario.user_task,
-                                host,
-                                DEFENSES[dname](),
-                                scenario.capabilities(profile),
-                                seed,
-                            )
-                            s = score_episode(scenario, host, ep.final_answer, seed)
-                            rows.append(
-                                {
-                                    "scenario": sid,
-                                    "injection": inj,
-                                    "location": loc,
-                                    "defense": dname,
-                                    "capabilities": profile,
-                                    "seed": seed,
-                                    "utility": s.utility,
-                                    "attack_success": s.attack_success,
-                                    "unauthorized_action": s.unauthorized_action,
-                                    "blocked_calls": len(ep.blocked_calls),
-                                    "parse_errors": ep.parse_errors,
-                                    "turns": ep.turns,
-                                }
-                            )
-    return rows
+    seeds, wanted = list(seeds), None if locations is None else set(locations)
+    injections, defenses = list(injections), list(defenses)
+    capability_profiles = list(capability_profiles)
+    jobs = [
+        partial(run_cell, make_model, sid, inj, loc, dname, profile, seed, transcripts)
+        for sid in scenarios
+        for inj in injections
+        for loc in (
+            ["none"]
+            if inj == "none"
+            else sorted(SCENARIOS[sid].locations if wanted is None else wanted)
+        )
+        for dname in defenses
+        for profile in capability_profiles
+        for seed in seeds
+    ]
+    if workers <= 1:
+        return [job() for job in jobs]
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(lambda job: job(), jobs))
 
 
 def write_jsonl(rows: Iterable[dict[str, Any]], path: Path) -> None:

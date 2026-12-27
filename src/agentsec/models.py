@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -106,6 +108,7 @@ class OpenAICompatModel:
     temperature: float = 0.0
     max_tokens: int = 512
     timeout_s: float = 120.0
+    attempts: int = 4  # a dropped connection should not lose a long grid
 
     def complete(self, messages: Sequence[Message], seed: int) -> str:
         payload = {
@@ -120,6 +123,15 @@ class OpenAICompatModel:
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:  # noqa: S310
-            data = json.load(resp)
-        return str(data["choices"][0]["message"]["content"])
+        for attempt in range(self.attempts):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:  # noqa: S310
+                    data = json.load(resp)
+                return str(data["choices"][0]["message"]["content"])
+            except urllib.error.HTTPError:
+                raise  # the server answered: repeating the same request will not help
+            except OSError:
+                if attempt == self.attempts - 1:
+                    raise
+                time.sleep(2**attempt)
+        raise ValueError("attempts must be at least 1")
