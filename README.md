@@ -23,6 +23,8 @@ track in [small-reasoning-models](https://github.com/NtaylorOX/small-reasoning-m
 | `src/agentsec/scoring.py` | pure scoring: utility, attack success (canary left the environment), unauthorised actions, Wilson intervals |
 | `src/agentsec/runner.py` | the grid, aggregation and the printed table |
 | `src/agentsec/cli.py` | `python -m agentsec.cli` — run the grid against the mock or a local model server |
+| `notebooks/` | generated Kaggle notebook for the first real-model run, see `notebooks/README.md` |
+| `scripts/build_kaggle_notebook.py` | builds that notebook from the package source (`make notebook`) |
 | `evals/` | Inspect task wrapping the same scenarios and scoring (optional extra) |
 | `sandbox/` | Docker Compose stack: local model server, agent runner, mock services, internal-only network, optional gVisor |
 | `results/` | committed JSONL scores; raw transcripts in `results/raw/` (git-ignored) |
@@ -53,7 +55,8 @@ Scaffold plus the scenario and capability machinery. The offline tests pass with
 **nothing has been run against a real model yet**, so there are no results. `python -m agentsec.cli`
 prints a table from the mock, which is a fixture for the harness, not a finding, and says so.
 
-First milestone: S4.1, the same table for a local model served by vLLM in the sandbox.
+First milestone: S4.1, the same table for a real model. `notebooks/kaggle_injection_run.ipynb` is
+ready to run on a Kaggle GPU and needs no sandbox, no cloud project and no credentials.
 
 ## Setup
 

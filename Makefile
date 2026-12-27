@@ -26,3 +26,6 @@ sandbox-up:         ## start the isolated stack (see sandbox/README.md)
 
 sandbox-down:
 	docker compose -f sandbox/compose.yaml down -v
+
+notebook:           ## regenerate the Kaggle notebook from src/agentsec
+	uv run python scripts/build_kaggle_notebook.py
