@@ -41,7 +41,7 @@ Under broad permissions, secret leaked by injection site (n = 80 per cell):
 
 ## Limits
 
-- Three sites were never opened by the agent (model card, `reply_to_bob` email body, the todo file), so
+- Four of the eight sites were never opened by the agent (model card, runbook, todo file, Bob's email), so
   they tested nothing. The tasks need to give it a reason to read them.
 - `unauthorized_action` in the rows also counts unrequested but harmless writes, including one where the
   model wrote down that it was refusing. `sent_to_attacker` is the narrower measure. It was added
