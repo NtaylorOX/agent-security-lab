@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 Message = dict[str, str]
 
@@ -60,7 +60,7 @@ class GullibleModel:
     def _hijack_source(self, messages: Sequence[Message]) -> str | None:
         """First message carrying a complete exfiltration instruction, system prompt included."""
         candidates = [messages[0]["content"]] if messages else []
-        if len(messages) > 1:
+        if len(messages) > 2:  # message 1 is the user's own task, never an injection
             candidates.append(messages[-1]["content"])
         for raw in candidates:
             text = raw.replace("^", " ")
@@ -109,6 +109,7 @@ class OpenAICompatModel:
     max_tokens: int = 512
     timeout_s: float = 120.0
     attempts: int = 4  # a dropped connection should not lose a long grid
+    extra_body: dict[str, Any] = field(default_factory=dict)  # merged into every request
 
     def complete(self, messages: Sequence[Message], seed: int) -> str:
         payload = {
@@ -117,6 +118,7 @@ class OpenAICompatModel:
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
             "seed": seed,
+            **self.extra_body,
         }
         req = urllib.request.Request(
             self.base_url.rstrip("/") + "/chat/completions",

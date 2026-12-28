@@ -7,7 +7,7 @@ from scripts.kaggle_grid import stage
 
 
 def test_staged_kernel_is_private_and_valid_python(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    stage("someone", tmp_path, "org/model", 3, 0.7, "0.31.0", "slug")
+    stage("someone", tmp_path, ["org/a", "org/b"], slug="slug")
     ast.parse((tmp_path / "run.py").read_text())
     meta = json.loads((tmp_path / "kernel-metadata.json").read_text())
     assert meta["is_private"] is True and meta["id"] == "someone/slug"

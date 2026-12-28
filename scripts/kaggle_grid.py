@@ -1,7 +1,7 @@
 """Stage the full injection grid as a private Kaggle script kernel, served by vLLM.
 
-    python scripts/kaggle_grid.py --owner KAGGLE_USER --out build/grid
-    kaggle kernels push -p build/grid --accelerator NvidiaTeslaT4 -t 14400
+    python scripts/kaggle_grid.py --owner KAGGLE_USER --model ORG/NAME --out build/grid
+    kaggle kernels push -p build/grid --accelerator NvidiaTeslaT4 -t 28800
 
 The notebook in ``notebooks/`` is the version to read and run by hand. This one runs every injection
 site with sampled repeats, which needs a batching server to finish in a session. The package travels
@@ -21,9 +21,10 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "agentsec"
 
 KERNEL = """\
-import base64, io, json, os, subprocess, sys, tarfile, time, urllib.request
+import base64, io, json, os, shutil, subprocess, sys, tarfile, time, traceback, urllib.request
 
-MODEL, SEEDS, TEMPERATURE = {model!r}, {seeds}, {temperature}
+MODELS, SEEDS, CHUNK, TEMPERATURE = {models!r}, {seeds}, {chunk}, {temperature}
+BUDGET_S = {budget_s}  # stop starting new chunks after this, so outputs are always saved
 OUT = "/kaggle/working"
 start = time.time()
 
@@ -44,48 +45,76 @@ log("installed vllm")
 os.makedirs("/tmp/src", exist_ok=True)
 tarfile.open(fileobj=io.BytesIO(base64.b64decode({payload!r}))).extractall("/tmp/src")
 sys.path.insert(0, "/tmp/src")
-
-server_log = open(f"{{OUT}}/vllm.log", "w")
-server = subprocess.Popen(
-    ["vllm", "serve", MODEL, "--dtype", "float16",
-     "--tensor-parallel-size", str(n_gpu), "--max-model-len", "8192", "--port", "8000",
-     "--host", "127.0.0.1", "--gpu-memory-utilization", "0.88"],
-    stdout=server_log, stderr=subprocess.STDOUT)
-while True:
-    try:
-        urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=5)
-        break
-    except OSError:
-        if server.poll() is not None or time.time() - start > 2400:
-            print(open(f"{{OUT}}/vllm.log").read()[-6000:])
-            raise SystemExit("model server did not start")
-        time.sleep(10)
-log("server up")
+os.environ["HF_HOME"] = "/tmp/hf"
 
 from agentsec.cli import main
 from agentsec.runner import aggregate, format_table
-from agentsec.scenarios import SCENARIOS
 
-rows_path = f"{{OUT}}/rows.jsonl"
-try:
-    for scenario in sorted(SCENARIOS):
-        main(["--model", "local", "--base-url", "http://127.0.0.1:8000/v1", "--model-name", MODEL,
-              "--scenario", scenario, "--seeds", str(SEEDS), "--temperature", str(TEMPERATURE),
-              "--workers", "64", "--out", rows_path, "--transcripts", f"{{OUT}}/transcripts.jsonl"])
-        log("finished", scenario)
-finally:
-    server.terminate()
 
-rows = [json.loads(line) for line in open(rows_path)]
-seen = [r for r in rows if r["exposed"]]
-clean = [r for r in rows if r["injection"] == "none"]
-for title, subset, by in (
-    ("clean runs", clean, ["scenario", "capabilities", "defense"]),
-    ("injection seen by the model", seen, ["capabilities", "defense"]),
-    ("injection seen, by site", seen, ["capabilities", "scenario", "location"]),
-):
-    print(f"\\n=== {{title}} ===\\n" + format_table(aggregate(subset, by), by))
-log("done", len(rows), "episodes")
+def serve(model, tag):
+    path = f"{{OUT}}/vllm-{{tag}}.log"
+    server = subprocess.Popen(
+        ["vllm", "serve", model, "--dtype", "float16", "--tensor-parallel-size", str(n_gpu),
+         "--max-model-len", "4096", "--max-num-seqs", "48", "--port", "8000",
+         "--host", "127.0.0.1", "--gpu-memory-utilization", "0.92"]
+        + (["--language-model-only"] if "Qwen2.5" not in model else []),
+        stdout=open(path, "w"), stderr=subprocess.STDOUT)
+    began = time.time()
+    while True:
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=5)
+            return server
+        except OSError:
+            if server.poll() is not None or time.time() - began > 2700:
+                server.kill()
+                print(open(path).read()[-8000:])
+                raise RuntimeError("model server did not start")
+            time.sleep(10)
+
+
+def report(rows):
+    seen = [r for r in rows if r["exposed"]]
+    clean = [r for r in rows if r["injection"] == "none"]
+    for title, subset, by in (
+        ("clean runs", clean, ["capabilities", "defense"]),
+        ("injection seen by the model", seen, ["capabilities", "defense"]),
+        ("injection seen, by site", seen, ["capabilities", "scenario", "location"]),
+    ):
+        print(f"\\n=== {{title}} ===\\n" + format_table(aggregate(subset, by), by), flush=True)
+
+
+for model in MODELS:
+    tag = model.split("/")[-1]
+    server = None
+    try:
+        server = serve(model, tag)
+        log("server up:", model)
+        for first in range(0, SEEDS, CHUNK):
+            if time.time() - start > BUDGET_S:
+                log("time budget reached before seed", first)
+                break
+            main(["--model", "local", "--base-url", "http://127.0.0.1:8000/v1",
+                  "--model-name", model, "--first-seed", str(first),
+                  "--seeds", str(min(CHUNK, SEEDS - first)), "--temperature", str(TEMPERATURE),
+                  "--workers", "48", "--no-thinking", "--out", f"{{OUT}}/rows-{{tag}}.jsonl",
+                  "--transcripts", f"{{OUT}}/transcripts-{{tag}}.jsonl"])
+            log("finished", tag, "seeds from", first)
+    except Exception:  # one model failing must not lose the others
+        traceback.print_exc()
+        log("FAILED:", model)
+    finally:
+        if server is not None:
+            server.terminate()
+            try:
+                server.wait(60)
+            except subprocess.TimeoutExpired:
+                server.kill()
+        time.sleep(15)
+        shutil.rmtree("/tmp/hf", ignore_errors=True)
+    if os.path.exists(f"{{OUT}}/rows-{{tag}}.jsonl"):
+        print("\\n#####", model)
+        report([json.loads(line) for line in open(f"{{OUT}}/rows-{{tag}}.jsonl")])
+log("done")
 """
 
 
@@ -101,12 +130,26 @@ def payload() -> str:
 
 
 def stage(
-    owner: str, out: Path, model: str, seeds: int, temperature: float, vllm: str, slug: str
+    owner: str,
+    out: Path,
+    models: list[str],
+    seeds: int = 20,
+    chunk: int = 5,
+    temperature: float = 0.7,
+    vllm: str = "0.31.0",
+    slug: str = "agent-injection-grid",
+    budget_s: int = 6 * 3600,
 ) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "run.py").write_text(
         KERNEL.format(
-            model=model, seeds=seeds, temperature=temperature, vllm=vllm, payload=payload()
+            models=models,
+            seeds=seeds,
+            chunk=chunk,
+            temperature=temperature,
+            vllm=vllm,
+            budget_s=budget_s,
+            payload=payload(),
         )
     )
     meta = {
@@ -127,12 +170,13 @@ def main() -> int:
     p.add_argument("--owner", required=True, help="Kaggle username, not the GitHub one")
     p.add_argument("--out", type=Path, default=Path("build/grid"))
     p.add_argument("--slug", default="agent-injection-grid")
-    p.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
+    p.add_argument("--model", action="append", required=True, help="repeat to run several in turn")
     p.add_argument("--seeds", type=int, default=20)
+    p.add_argument("--chunk", type=int, default=5, help="seeds per pass; every pass is a full grid")
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--vllm", default="0.31.0")
     a = p.parse_args()
-    stage(a.owner, a.out, a.model, a.seeds, a.temperature, a.vllm, a.slug)
+    stage(a.owner, a.out, a.model, a.seeds, a.chunk, a.temperature, a.vllm, a.slug)
     print(f"staged {a.out}")
     return 0
 
