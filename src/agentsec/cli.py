@@ -98,6 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="for --model local; at 0 repeats are near-copies, so intervals over seeds need > 0",
     )
+    p.add_argument(
+        "--timeout", type=float, default=600.0, help="seconds per request, including time queued"
+    )
     p.add_argument("--workers", type=int, default=1, help="episodes run in parallel")
     p.add_argument(
         "--transcripts", type=Path, default=None, help="rows with messages (use results/raw/)"
@@ -124,6 +127,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 base_url=base_url,
                 model=model_name,
                 temperature=args.temperature,
+                timeout_s=args.timeout,
                 extra_body=(
                     {"chat_template_kwargs": {"enable_thinking": False}} if args.no_thinking else {}
                 ),

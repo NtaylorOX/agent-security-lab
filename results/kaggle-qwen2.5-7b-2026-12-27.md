@@ -1,5 +1,9 @@
 # First real-model run: Qwen2.5-7B-Instruct, 27 December 2026
 
+> Superseded by [kaggle-models-2026-12-28](kaggle-models-2026-12-28/README.md), which reaches all eight
+> sites and adds newer models. It also found that least privilege does cost this model clean-task success
+> on harder tasks, so "nothing on clean tasks" below holds only for the three tasks run here.
+
 Rows: `kaggle-qwen2.5-7b-2026-12-27.jsonl` (4,200 episodes). Staged by `scripts/kaggle_grid.py` on
 Kaggle T4s; vLLM 0.31.0, transformers 5.17.0, torch 2.13.0, fp16, temperature 0.7, seeds 0-19. The whole
 job took 18 minutes. Rates are shown with 95% Wilson intervals.
