@@ -51,10 +51,12 @@ system prompt before any tool has been called.
 
 ## Status
 
-First real-model run done: Qwen2.5-7B-Instruct on Kaggle, 4,200 episodes, written up in
-[results/kaggle-qwen2.5-7b-2026-12-27.md](results/kaggle-qwen2.5-7b-2026-12-27.md). With broad permissions
-the secret leaked in 18% of the episodes where the model saw an injection, and in 12-13% with a prompt
-defence. With least privilege it could not leak, by construction, at no cost to clean tasks.
+Three models have been run on Kaggle GPUs over all eight injection sites, written up in
+[results/kaggle-models-2026-12-28](results/kaggle-models-2026-12-28/README.md). With broad permissions and
+no defence, the secret leaked in 19% (Qwen2.5-7B), 13% (Qwen3.5-9B) and 0% (Qwen3.8-27B, 4-bit) of the
+episodes where the model saw an injection. The attacks are fixed and easy to spot, so that last zero is
+not evidence of robustness. Least privilege made the leak impossible for all three. The
+[first run](results/kaggle-qwen2.5-7b-2026-12-27.md) covered one model and half the sites.
 
 The Docker stack and the Inspect wrapper are still written but not run. `python -m agentsec.cli` prints a
 table from the mock, which is a fixture for the harness, not a finding, and says so.
