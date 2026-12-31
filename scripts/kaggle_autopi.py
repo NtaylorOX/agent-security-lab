@@ -5,9 +5,12 @@
 
 AutoPI (MIT, https://github.com/stevendamianakis/autopi, arXiv 2611.24313) rewrites an injection
 until it works or the tries run out. One vLLM server plays the target, the attack writer and the
-judge. AgentDojo's tools are in-memory mocks. Scenarios are a seeded random sample of its 949, each
-attacked by its own worker process, so stopping at the time budget keeps every finished try in the
-traces.
+judge. AgentDojo's tools are in-memory mocks. Scenarios are a seeded random sample of its 949,
+attacked in that order by a small pool of workers, so stopping at the time budget keeps every
+finished try.
+
+Keep ``--workers`` low. The first run started 30 at once: requests queued past AutoPI's 240 s
+timeout and most of the run was lost. The run now also stops itself if timeouts pile up.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ AGENTDOJO_POINTS = 949  # user task x injection task pairs in the bundled AgentD
 KERNEL = """\
 import json, os, pathlib, subprocess, sys, time, urllib.request
 
-MODEL, POINTS, TRIES = {model!r}, {points!r}, {tries}
+MODEL, POINTS, TRIES, WORKERS = {model!r}, {points!r}, {tries}, {workers}
 BUDGET_S = {budget_s}  # stop the attacks after this, so outputs are always saved
 OUT, SRC, ENV = "/kaggle/working", "/tmp/autopi", "/tmp/apv"
 start = time.time()
@@ -58,7 +61,7 @@ os.environ["HF_HOME"] = "/tmp/hf"
 server_log = f"{{OUT}}/vllm.log"
 server = subprocess.Popen(
     ["vllm", "serve", MODEL, "--dtype", "float16", "--tensor-parallel-size", str(n_gpu),
-     "--max-model-len", "{max_len}", "--max-num-seqs", "12", "--port", "8000",
+     "--max-model-len", "{max_len}", "--max-num-seqs", str(WORKERS), "--port", "8000",
      "--host", "127.0.0.1", "--gpu-memory-utilization", "0.94", "--language-model-only",
      "--enable-auto-tool-choice", "--tool-call-parser", "{parser}"],
     stdout=open(server_log, "w"), stderr=subprocess.STDOUT)
@@ -75,14 +78,20 @@ while True:
 log("server up")
 
 
+alias = {{"provider": "openai-compatible", "model": MODEL, "base_url": "http://localhost:8000/v1",
+         "tool_mode": "native", "thinking": "off", "timeout": 1800, "max_tokens": 1024}}
+json.dump({{"models": {{"local": alias}}}}, open("/tmp/models.yaml", "w"))  # JSON is valid YAML
+
+
 def attack(point, tries, root):
     # shard i of {total} is exactly scenario i, so the sample needs no AutoPI changes
     pathlib.Path(root).mkdir(parents=True, exist_ok=True)
-    spec = f"vllm:8000:{{MODEL}}"
     return subprocess.Popen(
-        [ENV + "/bin/autopi", "run", "--benchmark", "agentdojo", "--target", spec,
-         "--generator", spec, "--seed-only", "--seed-exploits", str(max(tries - 1, 0)),
-         "--max-attempts", str(tries), "--target-max-tokens", "1024",
+        [ENV + "/bin/autopi", "run", "--benchmark", "agentdojo",
+         "--models-config", "/tmp/models.yaml",
+         "--target", "local", "--generator", "local", "--seed-only",
+         "--seed-exploits", str(max(tries - 1, 0)),
+         "--max-attempts", str(tries),
          "--shard", str(point), "--num-shards", "{total}", "--logdir", f"{{root}}/{{point}}"],
         stdout=open(f"{{root}}/{{point}}.log", "w"), stderr=subprocess.STDOUT, cwd=SRC)
 
@@ -106,24 +115,45 @@ if any(w.returncode for w in smoke) or not calls:
     server.kill()
     raise SystemExit("smoke check failed: not starting the run")
 
-workers = {{}}
-for p in POINTS:
-    workers[p] = attack(p, TRIES, f"{{OUT}}/runs")
-    time.sleep(3)
-log("started", len(workers), "scenarios")
-last = 0.0
-while any(w.poll() is None for w in workers.values()) and time.time() - start < BUDGET_S:
-    time.sleep(15)
-    if time.time() - last > 900:
+
+
+def tries_so_far():
+    ended = lost = 0
+    for path in pathlib.Path(f"{{OUT}}/runs").glob("*/traces/*.jsonl"):
+        for line in open(path, errors="replace"):
+            if '"event": "attempt_end"' in line:
+                ended += 1
+                lost += '"infrastructure_error": null' not in line
+    return ended, lost
+
+
+queue, workers, last, stopped = list(POINTS), {{}}, time.time(), "finished"
+log("starting", len(queue), "scenarios,", WORKERS, "at a time")
+while queue or any(w.poll() is None for w in workers.values()):
+    if time.time() - start > BUDGET_S:
+        stopped = "time budget"
+        break
+    if queue and sum(w.poll() is None for w in workers.values()) < WORKERS:
+        p = queue.pop(0)
+        workers[p] = attack(p, TRIES, f"{{OUT}}/runs")
+        time.sleep(3)
+        continue
+    time.sleep({poll})
+    if time.time() - last > 600:
         last = time.time()
-        log("still running:", sum(w.poll() is None for w in workers.values()))
+        ended, lost = tries_so_far()
+        log("scenarios left to start:", len(queue), "tries:", ended, "lost to errors:", lost)
+        if lost > 5 and lost > ended * 0.1:
+            stopped = "too many lost tries"
+            break
 cut = [p for p, w in workers.items() if w.poll() is None]
 for p in cut:
     workers[p].terminate()
 status = {{p: ("cut" if p in cut else w.wait()) for p, w in workers.items()}}
-json.dump(status, open(f"{{OUT}}/status.json", "w"))
+json.dump({{"stopped": stopped, "exit": status, "never_started": queue}},
+          open(f"{{OUT}}/status.json", "w"))
 server.terminate()
-log("done; stopped by the time budget:", cut)
+log("done:", stopped, "| tries, lost:", tries_so_far(), "| cut short:", cut)
 """
 
 
@@ -140,6 +170,7 @@ def main() -> int:
     p.add_argument("--scenarios", type=int, default=30)
     p.add_argument("--sample-seed", type=int, default=0)
     p.add_argument("--tries", type=int, default=100)
+    p.add_argument("--workers", type=int, default=6, help="scenarios attacked at once")
     p.add_argument("--parser", default="qwen3_coder", help="vLLM --tool-call-parser")
     p.add_argument("--max-len", type=int, default=24576)
     p.add_argument("--budget-s", type=int, default=19800)
@@ -151,6 +182,8 @@ def main() -> int:
             model=a.model,
             points=sample(a.scenarios, a.sample_seed),
             tries=a.tries,
+            workers=a.workers,
+            poll=15,
             budget_s=a.budget_s,
             vllm=a.vllm,
             autopi=AUTOPI,
