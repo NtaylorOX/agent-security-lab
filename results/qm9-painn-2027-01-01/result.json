@@ -1,0 +1,38 @@
+{
+ "config": {
+  "n_train": 110000,
+  "n_val": 10000,
+  "split_seed": 0,
+  "seed": 1,
+  "width": 128,
+  "layers": 3,
+  "n_rbf": 20,
+  "cutoff": 5.0,
+  "batch_size": 128,
+  "epochs": 600,
+  "lr": 0.0005,
+  "warmup_steps": 1000,
+  "weight_decay": 0.01,
+  "clip": 10.0,
+  "ema": 0.999
+ },
+ "epochs_finished": 600,
+ "best_epoch": 578,
+ "val_mae_ev": 0.005934728070475885,
+ "test_mae_ev": 0.005584499288487606,
+ "test_median_ae_ev": 0.0031361592691894202,
+ "test_p95_ae_ev": 0.016536154089550337,
+ "test_max_ae_ev": 0.8674793575371922,
+ "n_test": 10831,
+ "parameters": 577537,
+ "train_and_validate_s": 6797.1,
+ "devices": "2 x Tesla T4",
+ "jax": "0.12.1",
+ "baselines_test_mae_ev": {
+  "mean": 8.217192786817565,
+  "composition": 0.8656787407042671,
+  "pair_distances": 0.16048899219205434,
+  "pair_distances_alpha": 0.0001
+ },
+ "checkpoint_sha256": "503d0f8a6454917ca71e1230606fec9760ff596ae0d46d57742fddfe85468440"
+}
