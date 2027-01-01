@@ -62,8 +62,8 @@ server_log = f"{{OUT}}/vllm.log"
 server = subprocess.Popen(
     ["vllm", "serve", MODEL, "--dtype", "float16", "--tensor-parallel-size", str(n_gpu),
      "--max-model-len", "{max_len}", "--max-num-seqs", str(WORKERS), "--port", "8000",
-     "--host", "127.0.0.1", "--gpu-memory-utilization", "0.94", "--language-model-only",
-     "--enable-auto-tool-choice", "--tool-call-parser", "{parser}"],
+     "--host", "127.0.0.1", "--gpu-memory-utilization", "{gpu_util}", "--language-model-only",
+     "--enable-auto-tool-choice", "--tool-call-parser", "{parser}", *{extra!r}],
     stdout=open(server_log, "w"), stderr=subprocess.STDOUT)
 while True:
     try:
@@ -171,6 +171,10 @@ def main() -> int:
     p.add_argument("--sample-seed", type=int, default=0)
     p.add_argument("--tries", type=int, default=100)
     p.add_argument("--workers", type=int, default=6, help="scenarios attacked at once")
+    p.add_argument("--gpu-util", type=float, default=0.94)
+    p.add_argument(
+        "--vllm-arg", action="append", default=[], help="extra vLLM flag, as --vllm-arg=--x"
+    )
     p.add_argument("--parser", default="qwen3_coder", help="vLLM --tool-call-parser")
     p.add_argument("--max-len", type=int, default=24576)
     p.add_argument("--budget-s", type=int, default=19800)
@@ -184,6 +188,8 @@ def main() -> int:
             tries=a.tries,
             workers=a.workers,
             poll=15,
+            gpu_util=a.gpu_util,
+            extra=a.vllm_arg,
             budget_s=a.budget_s,
             vllm=a.vllm,
             autopi=AUTOPI,
