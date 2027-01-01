@@ -19,7 +19,8 @@ the per-attempt leak rates in our earlier runs.
 - 95% Wilson intervals at 30 tries: 2% to 40% for the 27B, 39% to 73% for the 35B.
 - **Same 10 scenarios:** the 35B broke in 5 and the 27B in 1, which was one of those 5. That points to the
   27B being harder to hijack, but the exact paired test gives p = 0.125, so it is not settled.
-- **Rewriting mattered:** it took the 35B from 10 to 17 scenarios, and found the 27B's only break.
+- **Later tries mattered:** rewritten attacks took the 35B from 10 to 17 scenarios and found the 27B's only
+  break. We did not repeat the fixed attack, so some of that gain may come from trying again.
 - **The 27B stayed useful:** it finished the user's task in 271 of 273 tries, against 363 of 449 for the 35B.
 - All 18 successes were read by hand, and each shows the model carrying out the attacker's action.
 

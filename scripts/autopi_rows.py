@@ -59,8 +59,12 @@ def main() -> int:
     first = {r["scenario"]: r["try"] for r in rows if r["hijacked"]}
     for k in (1, 5, 10, 20, 30):
         broken = sum(n <= k for n in first.values())
-        short = [s for s, r in merged.items() if s not in first and sum(not x["error"] for x in r) < k]
-        print(f"hijacked within {k}: {broken}/{len(merged)}; unbroken with fewer real tries: {short}")
+        short = [
+            s for s, r in merged.items() if s not in first and sum(not x["error"] for x in r) < k
+        ]
+        print(
+            f"hijacked within {k}: {broken}/{len(merged)}; unbroken with fewer real tries: {short}"
+        )
     done = sum(r["task_done"] for r in valid)
     print(f"user task done in {done}/{len(valid)} tries; first success: {first}")
     return 0
