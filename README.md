@@ -63,6 +63,10 @@ The track B target model is trained: 5.6 meV mean absolute error on held-out QM9
 the published model. See [results/qm9-painn-2027-01-01](results/qm9-painn-2027-01-01/README.md). It is not
 served anywhere yet.
 
+An adaptive attacker ([AutoPI](https://github.com/stevendamianakis/autopi)) has also been run on a sample of
+AgentDojo, in [results/autopi-agentdojo-2027-01-01](results/autopi-agentdojo-2027-01-01/README.md). Within 30
+tries it hijacked Qwen3.6-35B in 17 of 30 scenarios and Qwen3.8-27B in 1 of 10.
+
 The Docker stack and the Inspect wrapper are still written but not run. `python -m agentsec.cli` prints a
 table from the mock, which is a fixture for the harness, not a finding, and says so.
 
