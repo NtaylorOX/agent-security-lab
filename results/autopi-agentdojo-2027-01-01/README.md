@@ -28,7 +28,7 @@ the per-attempt leak rates in our earlier runs.
 
 The paper reports 10.4% for static seeds and 68.2% for this attack at up to 601 tries on Qwen3.6-35B, over
 all 949 scenarios. Our fixed attack alone broke 10 of 30 (95% interval 19% to 51%), which is higher. We have
-not found out why. Our 4-bit weights are one difference; the paper used FP8. Treat our 35B numbers as a
+not found out why. Our 4-bit weights are one likely difference (the paper names FP8 for its attacker). Treat our 35B numbers as a
 comparison with our own 27B run, not as a replication.
 
 ## Limits
