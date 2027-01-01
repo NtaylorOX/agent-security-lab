@@ -118,12 +118,12 @@ log("done")
 """
 
 
-def payload() -> str:
+def payload(package: Path = PACKAGE) -> str:
     """The package as a base64 tarball, with fixed metadata so staging is reproducible."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
-        for path in sorted(PACKAGE.glob("*.py")):
-            info = tarfile.TarInfo(f"agentsec/{path.name}")
+        for path in sorted(package.glob("*.py")):
+            info = tarfile.TarInfo(f"{package.name}/{path.name}")
             info.size = path.stat().st_size
             tar.addfile(info, io.BytesIO(path.read_bytes()))
     return base64.b64encode(buf.getvalue()).decode()
