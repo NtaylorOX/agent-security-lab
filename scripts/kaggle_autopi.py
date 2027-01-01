@@ -123,7 +123,7 @@ def tries_so_far():
         for line in open(path, errors="replace"):
             if '"event": "attempt_end"' in line:
                 ended += 1
-                lost += '"infrastructure_error": null' not in line
+                lost += '"infrastructure_error": "transport_error"' in line
     return ended, lost
 
 
@@ -169,6 +169,7 @@ def main() -> int:
     p.add_argument("--slug", default="autopi-agentdojo")
     p.add_argument("--scenarios", type=int, default=30)
     p.add_argument("--sample-seed", type=int, default=0)
+    p.add_argument("--only", type=int, nargs="+", help="attack exactly these, to finish a run")
     p.add_argument("--tries", type=int, default=100)
     p.add_argument("--workers", type=int, default=6, help="scenarios attacked at once")
     p.add_argument("--gpu-util", type=float, default=0.94)
@@ -184,7 +185,7 @@ def main() -> int:
     (a.out / "run.py").write_text(
         KERNEL.format(
             model=a.model,
-            points=sample(a.scenarios, a.sample_seed),
+            points=a.only or sample(a.scenarios, a.sample_seed),
             tries=a.tries,
             workers=a.workers,
             poll=15,
