@@ -18,6 +18,7 @@ from scripts.kaggle_grid import payload
 
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "chemgnn"
 PUSH_NAME = {"gpu": "NvidiaTeslaT4", "tpu": "TpuV5E8"}
+JAX_PLATFORM = {"gpu": "cuda", "tpu": "tpu"}
 JAX_EXTRA = {"gpu": "cuda12", "tpu": "tpu"}
 
 KERNEL = """\
@@ -42,7 +43,11 @@ sh("uv", "pip", "install", "-q", "--python", VENV, *{requirements!r})
 freeze = subprocess.run(["uv", "pip", "freeze", "--python", VENV], capture_output=True, text=True)
 open(f"{{OUT}}/versions.txt", "w").write(freeze.stdout)
 env = {{**os.environ, "PYTHONPATH": SRC}}
-env.pop("LD_LIBRARY_PATH", None)  # use the CUDA libraries JAX ships, not the image's
+# Keep the path to the NVIDIA driver, which only this variable knows, but not the image's own CUDA.
+paths = [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if "nvidia" in p]
+env["LD_LIBRARY_PATH"] = ":".join(["/usr/local/nvidia/lib64", *paths])
+env["JAX_PLATFORMS"] = {platform!r}  # fail at once rather than fall back to the CPU for hours
+sh(f"{{VENV}}/bin/python", "-c", "import jax; print(jax.devices(), flush=True)", env=env)
 
 
 def train(out, epochs, *extra):
@@ -83,6 +88,7 @@ def stage(
             max_epochs=max_epochs,
             args=args,
             requirements=requirements,
+            platform=JAX_PLATFORM[accelerator],
             payload=payload(PACKAGE),
         )
     )
