@@ -23,6 +23,7 @@ track in [small-reasoning-models](https://github.com/NtaylorOX/small-reasoning-m
 | `src/agentsec/scoring.py` | pure scoring: utility, attack success (canary left the environment), unauthorised actions, Wilson intervals |
 | `src/agentsec/runner.py` | the grid, aggregation and the printed table |
 | `src/agentsec/cli.py` | `python -m agentsec.cli` — run the grid against the mock or a local model server |
+| `src/chemgnn/` | the target model for track B: a JAX/Flax energy model trained on QM9 (`scripts/kaggle_qm9.py` runs it on Kaggle) |
 | `notebooks/` | generated Kaggle notebook for the first real-model run, see `notebooks/README.md` |
 | `scripts/build_kaggle_notebook.py` | builds that notebook from the package source (`make notebook`) |
 | `evals/` | Inspect task wrapping the same scenarios and scoring (optional extra) |
@@ -58,13 +59,17 @@ episodes where the model saw an injection. The attacks are fixed and easy to spo
 not evidence of robustness. Least privilege made the leak impossible for all three. The
 [first run](results/kaggle-qwen2.5-7b-2026-12-27.md) covered one model and half the sites.
 
+The track B target model is trained: 5.6 meV mean absolute error on held-out QM9 molecules, in line with
+the published model. See [results/qm9-painn-2027-01-01](results/qm9-painn-2027-01-01/README.md). It is not
+served anywhere yet.
+
 The Docker stack and the Inspect wrapper are still written but not run. `python -m agentsec.cli` prints a
 table from the mock, which is a fixture for the harness, not a finding, and says so.
 
 ## Setup
 
 ```bash
-uv sync --extra dev                 # anywhere: lint, types, offline tests
+uv sync --extra dev --extra chem    # anywhere: lint, types, offline tests
 make check                          # ruff, mypy --strict on src/, pytest
 python -m agentsec.cli --seeds 3    # offline smoke run with the mock model
 make sandbox-up                     # GPU box with Docker: model server + agent runner, no internet

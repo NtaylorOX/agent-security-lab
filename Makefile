@@ -1,7 +1,7 @@
 .PHONY: install check lint format test sandbox-up sandbox-down hooks
 
 install:            ## dev tools only (runs anywhere, no GPU, no Docker)
-	uv sync --extra dev
+	uv sync --extra dev --extra chem
 
 lint:
 	uv run ruff check .

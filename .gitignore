@@ -12,3 +12,4 @@ wandb/
 results/raw/
 sandbox/data/
 build/
+/data/
